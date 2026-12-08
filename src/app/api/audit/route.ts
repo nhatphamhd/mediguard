@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-const endpoint = () => `${process.env.PHP_API_URL || "http://127.0.0.1:8000"}/audit.php`;
-async function proxy(request: NextRequest) {
-  try { const r=await fetch(endpoint(),{method:request.method,headers:{"Content-Type":"application/json"},body:request.method==="GET"?undefined:await request.text(),cache:"no-store"}); return NextResponse.json(await r.json(),{status:r.status}); }
-  catch { return NextResponse.json({error:"Không thể kết nối PHP API"},{status:502}); }
-}
-export const GET=proxy; export const POST=proxy; export const PUT=proxy;
+import { supabaseRest } from "@/lib/supabase-rest";
+export async function GET() { try { const rows=await supabaseRest<Record<string, unknown>[]>("audit_logs",{},"?select=id,username,role,action,page_name,target,detail,created_at&order=id.desc"); return NextResponse.json(rows.map(r=>({...r,user:r.username,page:r.page,time:r.created_at}))); } catch(error) { return NextResponse.json({error:error instanceof Error?error.message:"Không thể kết nối Supabase"},{status:502}); } }
+export async function POST(request: NextRequest) { try { const b=await request.json(); const row={username:b.user??"Người dùng",role:b.role??null,action:b.action??"Thao tác",page_name:b.page??null,target:b.target??null,detail:b.detail??null}; return NextResponse.json(await supabaseRest("audit_logs",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(row)}),{status:201}); } catch(error) { return NextResponse.json({error:error instanceof Error?error.message:"Không thể ghi nhật ký"},{status:502}); } }
+export async function PUT() { try { await supabaseRest("audit_logs",{method:"DELETE"},"?id=not.is.null"); return NextResponse.json({ok:true}); } catch(error) { return NextResponse.json({error:error instanceof Error?error.message:"Không thể xóa nhật ký"},{status:502}); } }

@@ -1,4 +1,24 @@
 import { NextResponse } from "next/server";
-export async function GET() { try { const r=await fetch(`${process.env.PHP_API_URL||"http://127.0.0.1:8000"}/users.php`,{cache:"no-store"}); return NextResponse.json(await r.json(),{status:r.status}); } catch { return NextResponse.json({error:"Không thể kết nối PHP API"},{status:502}); } }
-async function write(request: Request) { try { const r=await fetch(`${process.env.PHP_API_URL||"http://127.0.0.1:8000"}/users.php`,{method:request.method,headers:{"Content-Type":"application/json"},body:await request.text()}); return NextResponse.json(await r.json(),{status:r.status}); } catch { return NextResponse.json({error:"Không thể kết nối PHP API"},{status:502}); } }
-export const POST=write; export const PUT=write; export const DELETE=write;
+import { supabaseRest } from "@/lib/supabase-rest";
+
+const select = "id,username,role,status,permissions";
+function normalize(row: Record<string, unknown>) { return { id: row.id, name: row.username, role: row.role, status: row.status, permissions: row.permissions ?? [] }; }
+export async function GET() {
+  try { const rows=await supabaseRest<Record<string,unknown>[]>("app_users",{},`?select=${select}&order=id.asc`); return NextResponse.json(rows.map(normalize)); }
+  catch(error) { return NextResponse.json({error:error instanceof Error?error.message:"Không thể kết nối Supabase"},{status:502}); }
+}
+async function write(request:Request) {
+  try {
+    const b=await request.json();
+    const values={username:b.name??b.username??"",role:b.role??"Member",status:b.status??"Hoạt động",permissions:b.permissions??[]};
+    if(request.method==="POST") {
+      if(!b.password) return NextResponse.json({error:"Mật khẩu là bắt buộc"},{status:422});
+      // Password migration is handled by Supabase Auth; do not write a raw password here.
+      return NextResponse.json({error:"Tạo tài khoản cần chuyển qua Supabase Auth ở bước đăng nhập"},{status:501});
+    }
+    const id=Number(b.id); if(!Number.isInteger(id)||id<=0)return NextResponse.json({error:"ID tài khoản không hợp lệ"},{status:400});
+    return NextResponse.json(await supabaseRest("app_users",{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(values)},`?id=eq.${id}`));
+  } catch(error) { return NextResponse.json({error:error instanceof Error?error.message:"Không thể lưu tài khoản"},{status:502}); }
+}
+export const POST=write; export const PUT=write;
+export async function DELETE(request:Request){try{const id=Number((await request.json()).id);await supabaseRest("app_users",{method:"DELETE"},`?id=eq.${id}`);return NextResponse.json({ok:true});}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Không thể xóa tài khoản"},{status:502});}}

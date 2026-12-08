@@ -1,4 +1,24 @@
 import { NextResponse } from "next/server";
-export async function GET() { try { const r=await fetch(`${process.env.PHP_API_URL||"http://127.0.0.1:8000"}/replacement-medicines.php`,{cache:"no-store"}); return NextResponse.json(await r.json(),{status:r.status}); } catch { return NextResponse.json({error:"Không thể kết nối PHP API"},{status:502}); } }
-async function write(request: Request) { try { const r=await fetch(`${process.env.PHP_API_URL||"http://127.0.0.1:8000"}/replacement-medicines.php`,{method:request.method,headers:{"Content-Type":"application/json"},body:await request.text()}); return NextResponse.json(await r.json(),{status:r.status}); } catch { return NextResponse.json({error:"Không thể kết nối PHP API"},{status:502}); } }
-export const POST=write; export const PUT=write; export const DELETE=write;
+import { supabaseRest } from "@/lib/supabase-rest";
+
+const select = "id,medicine_code,atc_code,route_code,active_ingredient,administration_route";
+function normalize(row: Record<string, unknown>) { return { id: row.id, code: row.medicine_code, atc: row.atc_code, routeCode: row.route_code, name: row.active_ingredient, routeName: row.administration_route }; }
+export async function GET() {
+  try { const rows = await supabaseRest<Record<string, unknown>[]>("replacement_medicines", {}, `?select=${select}&order=id.asc`); return NextResponse.json(rows.map(normalize)); }
+  catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Không thể kết nối Supabase" }, { status: 502 }); }
+}
+async function write(request: Request) {
+  try {
+    const body = await request.json();
+    const values = { medicine_code: body.code ?? body.medicine_code ?? "", atc_code: body.atc ?? body.atc_code ?? null, route_code: body.routeCode ?? body.route_code ?? null, active_ingredient: body.name ?? body.active_ingredient ?? "", administration_route: body.routeName ?? body.route_name ?? null };
+    if (request.method === "POST") return NextResponse.json(await supabaseRest("replacement_medicines", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(values) }), { status: 201 });
+    const id = Number(body.id);
+    return NextResponse.json(await supabaseRest("replacement_medicines", { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(values) }, `?id=eq.${id}`));
+  } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Không thể lưu thuốc thay thế" }, { status: 502 }); }
+}
+export const POST = write;
+export const PUT = write;
+export async function DELETE(request: Request) {
+  try { const id = Number((await request.json()).id); await supabaseRest("replacement_medicines", { method: "DELETE" }, `?id=eq.${id}`); return NextResponse.json({ ok: true }); }
+  catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Không thể xóa thuốc thay thế" }, { status: 502 }); }
+}
