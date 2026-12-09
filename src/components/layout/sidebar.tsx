@@ -47,6 +47,10 @@ export default function Sidebar() {
     </Link>
   );
   const isAdmin = user.role === "Super Admin" || user.role === "Admin";
+  const canViewSuppliers = isAdmin || ["View-only", "Manager", "Supply", "Cung ứng"].includes(user.role) || user.permissions.some((permission) => {
+    const value = permission.trim().toLowerCase();
+    return value === "nhà cung cấp" || value === "suppliers";
+  });
   useEffect(() => {
     const isMobile = window.innerWidth <= 700;
     if (isMobile) {
@@ -78,8 +82,8 @@ export default function Sidebar() {
           if (url !== "/products") return <Link key={url} href={url} className={`nav-item ${path === url ? "active" : ""}`}><Icon size={18} /><span>{label}</span></Link>;
           return <div key={url} className="nav-tree"><a href="/products" className={`nav-item ${path === url && selectedProductTab === "expiry" ? "active" : ""}`}><Icon size={18} /><span>{label}</span></a><div className="nav-submenu">{productChildren.map(([childUrl, childLabel]) => <a key={childUrl} href={childUrl} className={`nav-subitem ${selectedProductTab === childUrl.split("=")[1] ? "active" : ""}`}>{childLabel}</a>)}</div></div>;
         })}
+        {canViewSuppliers && <Link href="/suppliers" className={`nav-item ${path === "/suppliers" ? "active" : ""}`}><Database size={18} /><span>Nhà cung cấp</span></Link>}
         {isAdmin && <>
-          <Link href="/suppliers" className={`nav-item ${path === "/suppliers" ? "active" : ""}`}><Database size={18} /><span>Nhà cung cấp</span></Link>
           <span className="nav-label admin-label">QUẢN TRỊ</span>
           {links.filter(([url]) => url.startsWith("/admin")).map(([url, label, Icon]) => (
             <Link key={url} href={url} className={`nav-item ${path === url ? "active" : ""}`}>
