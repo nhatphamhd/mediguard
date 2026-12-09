@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseRest } from "@/lib/supabase-rest";
 
-const columns = "id,code,name,ingredient,supplier_id,unit_price,expiry_date,clc_group,condition_note,bv_stock_opening,nt_stock_opening,bv_stock_closing,nt_stock_closing";
+const columns = "id,code,name,ingredient,supplier_id,unit_price,expiry_date,clc_group,condition_note,bv_stock_opening,nt_stock_opening,bv_stock_closing,nt_stock_closing,stock_opening_date,stock_closing_date";
 
 function normalize(row: Record<string, unknown>) {
   return {
@@ -39,6 +39,8 @@ async function write(request: Request) {
       nt_stock_opening: body.nt_stock_opening ?? 0,
       bv_stock_closing: body.bv_stock_closing ?? 0,
       nt_stock_closing: body.nt_stock_closing ?? 0,
+      stock_opening_date: body.stock_opening_date ?? null,
+      stock_closing_date: body.stock_closing_date ?? null,
     };
     if (request.method === "POST") {
       const created = await supabaseRest("medicines", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(values) });
@@ -67,3 +69,4 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Không thể xóa thuốc" }, { status: 502 });
   }
 }
+
