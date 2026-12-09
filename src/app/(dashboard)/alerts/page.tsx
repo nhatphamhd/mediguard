@@ -7,14 +7,18 @@ import {
   type FormEvent,
 } from "react";
 import * as XLSX from "xlsx-js-style";
+import { ASSIGNMENT_ROWS_EVENT, deriveEmployeeRows, INVENTORY_SUMMARY_EVENT, readAssignmentRows, readInventorySummary, type InventorySummaryState } from "@/lib/inventory-context";
 type EffectivenessData = { headers: string[]; rows: (string | number)[][] };
 type Preview = { row: (string | number)[]; errors: string[] };
 const sizes = [20, 50, 100];
+const effectivenessHeaders = ["Nhân viên", "Tổ", "Số dòng được giao", "Giảm tồn", "Đứng yên", "Tăng tồn", "Chưa đủ dữ liệu", "Tỷ lệ giảm / đủ dữ liệu", "Giá trị giảm liên quan (VNĐ)", "Nhiệm vụ hoàn thành", "Chưa đánh giá"];
 export default function EmployeeEffectiveness() {
   const [data, setData] = useState<EffectivenessData>({
-      headers: [],
+      headers: effectivenessHeaders,
       rows: [],
     }),
+    [assignmentRows, setAssignmentRows] = useState<(string | number)[][]>([]),
+    [inventorySummary, setInventorySummary] = useState<InventorySummaryState | null>(null),
     [query, setQuery] = useState(""),
     [column, setColumn] = useState("all"),
     [page, setPage] = useState(1),
@@ -41,9 +45,18 @@ export default function EmployeeEffectiveness() {
     } | null>(null);
   useEffect(() => {
     fetch("/api/employee-effectiveness", { cache: "no-store" })
-      .then((r) => r.json())
+      .then(async (response) => {
+        const r = await response.json();
+        if (!response.ok) {
+          // The employee table can be derived from assignments. Keep the tab
+          // usable when the optional persisted summary endpoint is unavailable.
+          if (response.status === 401 || response.status === 403) return null;
+          throw Error(r.error || "Không thể tải hiệu quả nhân viên");
+        }
+        return r;
+      })
       .then((r) => {
-        if (r.error) throw Error(r.error);
+        if (!r) return;
         setData({
           ...r,
           headers: r.headers.map((h: string) =>
@@ -53,7 +66,43 @@ export default function EmployeeEffectiveness() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
+    const syncAssignmentRows = () => {
+      const cached = readAssignmentRows();
+      if (cached.length) setAssignmentRows(cached);
+    };
+    syncAssignmentRows();
+    window.addEventListener(ASSIGNMENT_ROWS_EVENT, syncAssignmentRows);
+    if (!readAssignmentRows().length) {
+      fetch("/api/assignment", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((r) => { if (Array.isArray(r.rows)) setAssignmentRows(r.rows); })
+        .catch(() => setAssignmentRows([]));
+    }
+    return () => window.removeEventListener(ASSIGNMENT_ROWS_EVENT, syncAssignmentRows);
   }, []);
+  useEffect(() => {
+    const syncInventorySummary = () => setInventorySummary(readInventorySummary());
+    syncInventorySummary();
+    window.addEventListener(INVENTORY_SUMMARY_EVENT, syncInventorySummary);
+    window.addEventListener("storage", syncInventorySummary);
+    return () => {
+      window.removeEventListener(INVENTORY_SUMMARY_EVENT, syncInventorySummary);
+      window.removeEventListener("storage", syncInventorySummary);
+    };
+  }, []);
+  const viewRows = useMemo(() => {
+    if (!assignmentRows.length) return data.rows;
+    const derived = deriveEmployeeRows(
+      assignmentRows,
+      inventorySummary?.hasData ? inventorySummary : null,
+      data.headers,
+    );
+    // A selected date range is authoritative: rows outside the dashboard
+    // result must not remain visible. Before a lookup, use the stored employee
+    // table; if it is empty, show a baseline aggregation from assignments.
+    if (inventorySummary?.hasData) return derived;
+    return data.rows.length ? data.rows : derived;
+  }, [data.rows, data.headers, assignmentRows, inventorySummary]);
   useEffect(() => {
     if (toast) {
       const t = setTimeout(() => setToast(""), 2500);
@@ -115,7 +164,7 @@ export default function EmployeeEffectiveness() {
       .filter(
         (x) =>
           x.i > 0 &&
-          data.rows.some(
+          viewRows.some(
             (r) =>
               String(r[x.i] ?? "").trim() !== "" &&
               Number.isFinite(Number(String(r[x.i]).replace(/,/g, ""))),
@@ -124,7 +173,7 @@ export default function EmployeeEffectiveness() {
       .slice(0, 4);
     const groups = new Map<string, number>();
     if (teamIndex >= 0)
-      data.rows.forEach((r) => {
+      viewRows.forEach((r) => {
         const k =
           String(r[teamIndex] ?? "Chưa phân loại").trim() || "Chưa phân loại";
         groups.set(k, (groups.get(k) || 0) + 1);
@@ -142,7 +191,7 @@ export default function EmployeeEffectiveness() {
         "",
       )}</div></div><div class="employee-chart-card"><h3>Chỉ số thực tế trong bảng</h3><div class="employee-chart-metrics">${numeric
       .map(({ h, i }) => {
-        const total = data.rows.reduce(
+        const total = viewRows.reduce(
           (s, r) => s + (Number(String(r[i] ?? "").replace(/,/g, "")) || 0),
           0,
         );
@@ -151,7 +200,7 @@ export default function EmployeeEffectiveness() {
       .join("")}</div></div>`;
     card.parentElement?.insertBefore(wrap, card);
     return () => wrap.remove();
-  }, [data]);
+  }, [data.headers, viewRows]);
   useEffect(() => {
     const charts = document.querySelector(".employee-live-charts");
     if (!charts || !data.headers.length) return;
@@ -164,7 +213,7 @@ export default function EmployeeEffectiveness() {
         /số dòng được giao|so dong duoc giao/i.test(h),
       );
     if (employeeIndex < 0 || teamIndex < 0 || assignedIndex < 0) return;
-    const rows = data.rows
+    const rows = viewRows
         .map((r) => ({
           employee: String(r[employeeIndex] ?? "—"),
           team: String(r[teamIndex] ?? "—"),
@@ -181,10 +230,10 @@ export default function EmployeeEffectiveness() {
     card.innerHTML = `<h3>Khối lượng được giao theo nhân viên</h3><div class="employee-ranking-table"><div class="employee-ranking-head"><span>Nhân viên</span><span>Tổ</span><span>Biểu đồ số dòng</span><span>Số dòng</span><span>Tỷ lệ</span></div>${topRows.map((r) => `<div class="employee-ranking-row"><span>${r.employee}</span><span>${r.team}</span><div class="employee-ranking-bar"><i style="width:${Math.max(4, (r.count / axisMax) * 100)}%"></i></div><b>${new Intl.NumberFormat("vi-VN").format(r.count)}</b><strong>${((r.count / total) * 100).toFixed(1)}%</strong></div>`).join("")}</div>`;
     charts.appendChild(card);
     return () => card.remove();
-  }, [data]);
+  }, [data.headers, viewRows]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return data.rows.filter(
+    return viewRows.filter(
       (row) =>
         !q ||
         (column === "all"
@@ -193,7 +242,7 @@ export default function EmployeeEffectiveness() {
               .toLowerCase()
               .includes(q)),
     );
-  }, [data.rows, query, column]);
+  }, [viewRows, query, column]);
   const pages = Math.max(1, Math.ceil(filtered.length / size)),
     current = Math.min(page, pages),
     visible = filtered.slice((current - 1) * size, current * size),
@@ -429,10 +478,10 @@ export default function EmployeeEffectiveness() {
     setToast("Lưu thay đổi thành công");
   };
   return (
-    <div className="relative assignment-page space-y-4">
-      <div className="assignment-page-heading">
+      <div className="relative assignment-page space-y-4">
+       <div className="assignment-page-heading">
         <h1 className="assignment-page-title">Hiệu quả nhân viên</h1>
-      </div>
+       </div>
       <section
         className="chart-card rounded-xl border border-slate-200 bg-white shadow-sm employee-card"
         style={{ marginRight: detail ? "350px" : undefined }}
@@ -866,3 +915,4 @@ export default function EmployeeEffectiveness() {
     </div>
   );
 }
+
