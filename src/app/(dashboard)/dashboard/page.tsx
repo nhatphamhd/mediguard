@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Award, BarChart3, CalendarDays, CircleAlert, Database, Download, ListFilter, Search, TrendingDown, TrendingUp } from "lucide-react";
+import { Award, BarChart3, CalendarDays, CircleAlert, Database, Download, ListFilter, RotateCcw, Search, TrendingDown, TrendingUp } from "lucide-react";
 import * as XLSX from "xlsx-js-style";
+import { publishInventorySummary } from "@/lib/inventory-context";
 
 type Medicine = { id: number; code: string; name: string; price?: string; expiry: string; group: string; condition?: string; custom: Record<string, string>; bv_stock_opening?: number | string; nt_stock_opening?: number | string; bv_stock_closing?: number | string; nt_stock_closing?: number | string; stock_opening_date?: string; stock_closing_date?: string };
 type PeriodSnapshot = { period?: { key: string }; rows: Medicine[]; extraColumns: string[] };
@@ -168,6 +169,19 @@ export default function Dashboard() {
     localStorage.setItem("mediguard_dashboard_dates", JSON.stringify({ fromDate: nextFrom, toDate: nextTo }));
   }
 
+  function resetDateRange() {
+    setFromDate("");
+    setPendingFromDate("");
+    setToDate("");
+    setPendingToDate("");
+    setDateError("");
+    setDateErrorField("");
+    setSelectedMovement(null);
+    setTablePage(1);
+    localStorage.removeItem("mediguard_dashboard_dates");
+    publishInventorySummary(null);
+  }
+
   const summary = useMemo(() => {
     if (!fromDate || !toDate || dateError || !rows.length) return { count: 0, movements: [{ label: "Số mã giảm tồn", value: 0, color: "#4d83bd" }, { label: "Số mã đứng yên", value: 0, color: "#c65353" }, { label: "Số mã tăng tồn", value: 0, color: "#96b746" }], startTotal: 0, endTotal: 0, startBVTotal: 0, endBVTotal: 0, startNTTotal: 0, endNTTotal: 0, startBVValue: 0, endBVValue: 0, startNTValue: 0, endNTValue: 0, details: [] as ChangeDetail[] };
     const fromKey = periodKey(fromDate);
@@ -192,6 +206,18 @@ export default function Dashboard() {
     allCodes.forEach(code => { const startRow = startByCode.get(code) || { custom: {} } as Medicine; const endRow = endByCode.get(code) || { custom: {} } as Medicine; const startBV = periodStockByLocation(startRow, startDate, "BV", "opening"); const endBV = periodStockByLocation(endRow, endDate, "BV", "closing"); const startNT = periodStockByLocation(startRow, startDate, "NT", "opening"); const endNT = periodStockByLocation(endRow, endDate, "NT", "closing"); const start = startBV + startNT; const end = endBV + endNT; const price = numericValue(startRow.price || endRow.price); const status = end < start ? "Số mã giảm tồn" : end > start ? "Số mã tăng tồn" : "Số mã đứng yên"; if (status === "Số mã giảm tồn") decrease += 1; else if (status === "Số mã tăng tồn") increase += 1; else same += 1; details.push({ code, name: startRow.name || endRow.name || "", price, expiry: startRow.expiry || endRow.expiry || "", group: startRow.group || endRow.group || "", condition: startRow.condition || endRow.condition || "", startBV, endBV, startNT, endNT, start, end, diff: end - start, valueDiff: (end - start) * price, startValue: start * price, endValue: end * price, status }); });
     return { count: allCodes.size, movements: [{ label: "Số mã giảm tồn", value: decrease, color: "#4d83bd" }, { label: "Số mã đứng yên", value: same, color: "#c65353" }, { label: "Số mã tăng tồn", value: increase, color: "#96b746" }], startTotal: periodTotal(startSnapshot, startDate, "opening"), endTotal: periodTotal(endSnapshot, endDate, "closing"), startBVTotal: details.reduce((sum, item) => sum + item.startBV, 0), endBVTotal: details.reduce((sum, item) => sum + item.endBV, 0), startNTTotal: details.reduce((sum, item) => sum + item.startNT, 0), endNTTotal: details.reduce((sum, item) => sum + item.endNT, 0), startBVValue: details.reduce((sum, item) => sum + item.startBV * item.price, 0), endBVValue: details.reduce((sum, item) => sum + item.endBV * item.price, 0), startNTValue: details.reduce((sum, item) => sum + item.startNT * item.price, 0), endNTValue: details.reduce((sum, item) => sum + item.endNT * item.price, 0), details };
   }, [fromDate, toDate, dateError, rows]);
+  useEffect(() => {
+    if (!fromDate || !toDate || dateError) {
+      publishInventorySummary(null);
+      return;
+    }
+    publishInventorySummary({
+      fromDate,
+      toDate,
+      hasData: summary.details.length > 0,
+      details: summary.details,
+    });
+  }, [fromDate, toDate, dateError, summary.details]);
   const tableDetails = summary.details.filter(item => !selectedMovement || selectedMovement === "Tất cả mã" || item.status === selectedMovement);
   const kpiTimeline = useMemo<KpiTimelinePoint[]>(() => {
     if (!fromDate || !toDate || !rows.length) return [];
@@ -259,7 +285,7 @@ const exportInventoryData = () => { const headers = ["STT", "Mã thuốc", "Tên
     {activeTab === "overview" ? (
       <div className="min-h-[420px]" aria-label="Tổng quan trống" />
     ) : <div className="dashboard-content space-y-5">
-    <section className="inventory-lookup-header rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex flex-wrap items-center justify-between gap-4"><div className="flex items-start gap-3"><Database size={30} className="mt-1 text-slate-700" /><div><h1 className="text-2xl font-bold tracking-tight text-slate-900">Tra cứu tồn</h1></div></div><div className="flex flex-col items-end gap-2"><div className="flex flex-wrap items-end justify-end gap-3"><DateField label="Từ ngày" value={pendingFromDate} error={dateErrorField === "from"} onChange={value => { setPendingFromDate(value); setDateError(""); setDateErrorField(""); }} /><DateField label="Đến ngày" value={pendingToDate} error={dateErrorField === "to"} onChange={value => { setPendingToDate(value); setDateError(""); setDateErrorField(""); }} /><button type="button" onClick={() => { updateDateRange(pendingFromDate, pendingToDate, "to"); if (/^\\d{4}-\\d{2}-\\d{2}$/.test(pendingFromDate) && /^\\d{4}-\\d{2}-\\d{2}$/.test(pendingToDate) && pendingToDate > pendingFromDate) { setFromDate(pendingFromDate); setToDate(pendingToDate); persistDates(pendingFromDate, pendingToDate); } }} className="inline-flex h-9 items-center gap-2 rounded-lg bg-teal-700 px-4 text-sm font-bold text-white shadow-sm ring-2 ring-teal-100 hover:bg-teal-800"><Search size={16} /> Tra cứu</button></div><p className="self-start text-[11px] text-slate-500">Chọn khoảng thời gian rồi bấm Tra cứu</p></div></div>{dateError && <p className="mt-2 text-xs font-semibold text-red-600">{dateError}</p>}</section>
+    <section className="inventory-lookup-header rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex flex-wrap items-center justify-between gap-4"><div className="flex items-start gap-3"><Database size={30} className="mt-1 text-slate-700" /><div><h1 className="text-2xl font-bold tracking-tight text-slate-900">Tra cứu tồn</h1></div></div><div className="flex flex-col items-end gap-2"><div className="flex flex-wrap items-end justify-end gap-3"><DateField label="Từ ngày" value={pendingFromDate} error={dateErrorField === "from"} onChange={value => { setPendingFromDate(value); setDateError(""); setDateErrorField(""); }} /><DateField label="Đến ngày" value={pendingToDate} error={dateErrorField === "to"} onChange={value => { setPendingToDate(value); setDateError(""); setDateErrorField(""); }} /><button type="button" onClick={() => { updateDateRange(pendingFromDate, pendingToDate, "to"); if (/^\\d{4}-\\d{2}-\\d{2}$/.test(pendingFromDate) && /^\\d{4}-\\d{2}-\\d{2}$/.test(pendingToDate) && pendingToDate > pendingFromDate) { setFromDate(pendingFromDate); setToDate(pendingToDate); persistDates(pendingFromDate, pendingToDate); } }} className="inline-flex h-9 items-center gap-2 rounded-lg bg-teal-700 px-4 text-sm font-bold text-white shadow-sm ring-2 ring-teal-100 hover:bg-teal-800"><Search size={16} /> Tra cứu</button></div><button type="button" onClick={resetDateRange} title="Xóa khoảng thời gian và đưa dashboard về trạng thái chưa tra cứu" className="date-reset-button inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 hover:text-teal-700"><RotateCcw size={13} /> Đặt lại ngày</button><p className="self-start text-[11px] text-slate-500">Chọn khoảng thời gian rồi bấm Tra cứu</p></div></div>{dateError && <p className="mt-2 text-xs font-semibold text-red-600">{dateError}</p>}</section>
 <section className="inventory-kpi-grid grid grid-cols-2 gap-3 xl:grid-cols-4"><Metric onClick={() => { setSelectedMovement("Tất cả mã"); setTablePage(1); scrollToDetailTable(); }} label="Số mã đang theo dõi" value={summary.count.toLocaleString("vi-VN")} icon={<BarChart3 size={18} />} />{summary.movements.map(item => <Metric key={item.label} onClick={() => { setSelectedMovement(item.label); setTablePage(1); scrollToDetailTable(); }} label={item.label} value={item.value.toLocaleString("vi-VN")} icon={item.label.includes("giảm") ? <TrendingDown size={18} /> : item.label.includes("tăng") ? <TrendingUp size={18} /> : <CircleAlert size={18} />} />)}</section>
 <section className="inventory-summary-charts grid gap-5 xl:grid-cols-3"><ChartCard title="Tổng giá trị CLC"><ValueSummaryChart start={summary.startTotal} end={summary.endTotal} /></ChartCard><ChartCard title="Số lượng tồn BV và NT"><ColumnChart startBV={summary.startBVTotal} endBV={summary.endBVTotal} startNT={summary.startNTTotal} endNT={summary.endNTTotal} /></ChartCard><ChartCard title="Giá trị tồn kho BV và NT"><ColumnChart startBV={summary.startBVValue} endBV={summary.endBVValue} startNT={summary.startNTValue} endNT={summary.endNTValue} moneyValue /></ChartCard></section>
 <section className="grid gap-5 xl:grid-cols-2"><ChartCard title="Biến động KPI tồn kho BV + NT"><div className="movement-chart h-[190px] overflow-hidden py-1" style={{ marginTop: -40, marginBottom: -40 }}><KpiTimelineChart points={kpiTimeline} /></div></ChartCard><ChartCard title="Top 10 thuốc giảm tồn nhiều nhất"><PriorityChart details={summary.details} /></ChartCard></section>
