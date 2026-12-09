@@ -36,7 +36,7 @@ export default function Login() {
       return;
     }
     const normalized = username.trim().toLowerCase();
-    let account: { name?: string; role?: string; status?: string } | null = null;
+    let account: { name?: string; role?: string; status?: string; permissions?: string[] } | null = null;
     try {
       const response = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: normalized, password }), cache: "no-store" });
       const result = await response.json();
@@ -45,7 +45,7 @@ export default function Login() {
     } catch { setError("Không thể kết nối máy chủ."); return; }
     setError("");
     const role = account?.role || "Member";
-    localStorage.setItem("mediguard_user", JSON.stringify({ name: account?.name || username.trim(), role }));
+    localStorage.setItem("mediguard_user", JSON.stringify({ name: account?.name || username.trim(), role, permissions: account?.permissions || [] }));
     router.push("/dashboard");
   }
 
