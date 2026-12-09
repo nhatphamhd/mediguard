@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { Award, BarChart3, CalendarDays, CircleAlert, Database, Download, ListFilter, Search, TrendingDown, TrendingUp } from "lucide-react";
 import * as XLSX from "xlsx-js-style";
 
-type Medicine = { id: number; code: string; name: string; price?: string; expiry: string; group: string; condition?: string; custom: Record<string, string>; bv_stock_opening?: number | string; nt_stock_opening?: number | string; bv_stock_closing?: number | string; nt_stock_closing?: number | string };
+type Medicine = { id: number; code: string; name: string; price?: string; expiry: string; group: string; condition?: string; custom: Record<string, string>; bv_stock_opening?: number | string; nt_stock_opening?: number | string; bv_stock_closing?: number | string; nt_stock_closing?: number | string; stock_opening_date?: string; stock_closing_date?: string };
 type PeriodSnapshot = { period?: { key: string }; rows: Medicine[]; extraColumns: string[] };
 type Movement = { label: string; value: number; color: string };
 type ChangeDetail = { code: string; name: string; price: number; expiry: string; group: string; condition: string; startBV: number; endBV: number; startNT: number; endNT: number; start: number; end: number; diff: number; valueDiff: number; startValue: number; endValue: number; status: string };
@@ -81,19 +81,27 @@ function snapshotDates(snapshot: PeriodSnapshot, key: string) {
   return Array.from(new Set(snapshot.extraColumns.map(column => columnDate(column, year)).filter(Boolean) as string[])).sort();
 }
 
+function stockDate(row: Medicine, phase: "opening" | "closing") {
+  return normalizeStoredDate(phase === "opening" ? row.stock_opening_date : row.stock_closing_date);
+}
+
 function periodStock(row: Medicine, date: string, phase?: "opening" | "closing") {
   const values = Object.entries(row.custom || {}).filter(([column]) => columnDate(column, date.slice(0, 4)) === date);
   if (values.length) return values.reduce((sum, [, value]) => sum + numericValue(value), 0);
-  if (phase === "opening") return numericValue(row.bv_stock_opening) + numericValue(row.nt_stock_opening);
-  if (phase === "closing") return numericValue(row.bv_stock_closing) + numericValue(row.nt_stock_closing);
+  if (phase && stockDate(row, phase) === date) {
+    if (phase === "opening") return numericValue(row.bv_stock_opening) + numericValue(row.nt_stock_opening);
+    return numericValue(row.bv_stock_closing) + numericValue(row.nt_stock_closing);
+  }
   return 0;
 }
 
 function periodStockByLocation(row: Medicine, date: string, location: "BV" | "NT", phase?: "opening" | "closing") {
   const values = Object.entries(row.custom || {}).filter(([column]) => columnDate(column, date.slice(0, 4)) === date && column.toUpperCase().includes(location));
   if (values.length) return values.reduce((sum, [, value]) => sum + numericValue(value), 0);
-  if (phase === "opening") return numericValue(location === "BV" ? row.bv_stock_opening : row.nt_stock_opening);
-  if (phase === "closing") return numericValue(location === "BV" ? row.bv_stock_closing : row.nt_stock_closing);
+  if (phase && stockDate(row, phase) === date) {
+    if (phase === "opening") return numericValue(location === "BV" ? row.bv_stock_opening : row.nt_stock_opening);
+    return numericValue(location === "BV" ? row.bv_stock_closing : row.nt_stock_closing);
+  }
   return 0;
 }
 
@@ -168,10 +176,12 @@ export default function Dashboard() {
     const endSnapshot = snapshotFor(toKey, rows);
     const startDates = snapshotDates(startSnapshot, fromKey);
     const endDates = snapshotDates(endSnapshot, toKey);
-    const hasApiStock = rows.some(row => [row.bv_stock_opening, row.nt_stock_opening, row.bv_stock_closing, row.nt_stock_closing].some(value => value !== undefined && value !== null));
+    const apiOpeningDates = Array.from(new Set(rows.map(row => stockDate(row, "opening")).filter((date): date is string => Boolean(date) && date >= fromDate && date <= toDate))).sort();
+    const apiClosingDates = Array.from(new Set(rows.map(row => stockDate(row, "closing")).filter((date): date is string => Boolean(date) && date >= fromDate && date <= toDate))).sort();
+    const hasApiStock = apiOpeningDates.length > 0 && apiClosingDates.length > 0;
     if (!startDates.length && !endDates.length && !hasApiStock) return { count: 0, movements: [{ label: "Số mã giảm tồn", value: 0, color: "#4d83bd" }, { label: "Số mã đứng yên", value: 0, color: "#c65353" }, { label: "Số mã tăng tồn", value: 0, color: "#96b746" }], startTotal: 0, endTotal: 0, startBVTotal: 0, endBVTotal: 0, startNTTotal: 0, endNTTotal: 0, startBVValue: 0, endBVValue: 0, startNTValue: 0, endNTValue: 0, details: [] as ChangeDetail[] };
-    const startDate = startDates[0] || fromDate;
-    const endDate = endDates[endDates.length - 1] || toDate;
+    const startDate = startDates[0] || apiOpeningDates[0] || fromDate;
+    const endDate = endDates[endDates.length - 1] || apiClosingDates[apiClosingDates.length - 1] || toDate;
     const startRows = startSnapshot.rows;
     const endRows = endSnapshot.rows;
     const allCodes = new Set([...startRows.map(row => row.code), ...endRows.map(row => row.code)].filter(Boolean));
