@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 33232)
-Total output lines: 3370
-
 "use client";
 
 export const dynamic = "force-dynamic";
@@ -1432,7 +1429,321 @@ function ProductsContent() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-xl border border-slate-200 p-3">
                   <p className="text-[11px] font-bold uppercase text-slate-500">Mã ATC</p>
-                  <p className="mt-1 font-semibold text-slate-…3232 tokens truncated…edicines", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) })));
+                  <p className="mt-1 font-semibold text-slate-800">{selectedReplacement.atc || "—"}</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 p-3">
+                  <p className="text-[11px] font-bold uppercase text-slate-500">Mã đường dùng</p>
+                  <p className="mt-1 font-semibold text-slate-800">{selectedReplacement.routeCode || "—"}</p>
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Đường dùng</p>
+                <p className="mt-1 font-semibold text-slate-800">{selectedReplacement.routeName || "—"}</p>
+              </div>
+            </div>
+          </aside>
+        )}
+      </div>
+      {columnToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-red-100 text-red-700">
+                <Trash2 size={18} />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Xóa cột theo dõi?
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-slate-600">
+                  Bạn có chắc chắn muốn xóa cột{" "}
+                  <b className="text-slate-900">{columnToDelete}</b> không?
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setColumnToDelete(null)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={confirmRemoveColumn}
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+              >
+                Xóa cột
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showDeleteConfirm && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-red-100 text-red-700">
+                <Trash2 size={18} />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Xác nhận xóa
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-slate-600">
+                  Bạn có chắc chắn muốn xóa{" "}
+                  <b className="text-slate-900">
+                    {selectedIds.length} dòng đã chọn
+                  </b>{" "}
+                  không? Hành động này không thể hoàn tác.
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(false)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteSelected}
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+              >
+                Xóa {selectedIds.length} dòng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showForm && (
+        <Form
+          row={editing}
+          nextId={Math.max(0, ...rows.map((item) => item.id)) + 1}
+          onSave={save}
+          onImportRows={saveImported}
+          existingCodes={rows.map((item) => item.code)}
+          onClose={() => setShowForm(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function Products() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-slate-500">Đang tải dữ liệu thuốc…</div>}>
+      <ProductsContent />
+    </Suspense>
+  );
+}
+
+function PageTabs({
+  activeTab,
+  onChange,
+}: {
+  activeTab: "expiry" | "lookup";
+  onChange: (tab: "expiry" | "lookup") => void;
+}) {
+  return (
+    <div className="products-page-tabs flex gap-1 border-b border-slate-200">
+      <button
+        type="button"
+        onClick={() => onChange("expiry")}
+        className={`inline-flex items-center gap-2 rounded-t-lg border px-4 py-3 text-sm font-bold transition ${activeTab === "expiry" ? "border-teal-700 bg-teal-700 text-white" : "border-transparent bg-white text-slate-600 hover:bg-slate-50"}`}
+      >
+        <PillIcon size={16} /> Quản lý thuốc cận hạn
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange("lookup")}
+        className={`inline-flex items-center gap-2 rounded-t-lg border px-4 py-3 text-sm font-bold transition ${activeTab === "lookup" ? "border-teal-700 bg-teal-700 text-white" : "border-transparent bg-white text-slate-600 hover:bg-slate-50"}`}
+      >
+        <Search size={16} /> D/s thuốc thay thế
+      </button>
+    </div>
+  );
+}
+
+function ReplacementLookup({ rows }: { rows: ReplacementMedicine[] }) {
+  const [catalog, setCatalog] = useState(rows);
+  const [showReplacementForm, setShowReplacementForm] = useState(false);
+  const [importReview, setImportReview] = useState<{
+    valid: ReplacementImportRow[];
+    invalid: ReplacementImportRow[];
+  } | null>(null);
+  const replacementFileRef = useRef<HTMLInputElement>(null);
+  const tableAreaRef = useRef<HTMLDivElement>(null);
+  const [code, setCode] = useState("");
+  const [searchedCode, setSearchedCode] = useState("");
+  const [searchColumn, setSearchColumn] = useState<"code" | "atc" | "routeCode" | "name" | "routeName">("code");
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<ReplacementMedicine | null>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<number[]>([]);
+  const [showReplacementExport, setShowReplacementExport] = useState(false);
+  const [pageSize, setPageSize] = useState(20);
+  useEffect(() => {
+    if (rows.length) setCatalog(rows);
+  }, [rows]);
+  const displayRows = useMemo(() => {
+    const query = searchedCode.trim().toLowerCase();
+    if (!query) return catalog;
+    return catalog.filter((row) =>
+      String(row[searchColumn]).toLowerCase().includes(query),
+    );
+  }, [catalog, searchColumn, searchedCode]);
+  const totalPages = Math.max(1, Math.ceil(displayRows.length / pageSize));
+  const visibleRows = displayRows.slice((page - 1) * pageSize, page * pageSize);
+  const saveEdit = (row: ReplacementMedicine) => {
+    void fetch("/api/replacement-medicines", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.id, code: row.code, atc_code: row.atc, route_code: row.routeCode, name: row.name, route_name: row.routeName }) });
+    setCatalog((current) =>
+      current.map((item) => (item.id === row.id ? row : item)),
+    );
+    setSelected(row);
+  };
+  const paginationItems: Array<number | "ellipsis"> =
+    totalPages <= 7
+      ? Array.from({ length: totalPages }, (_, index) => index + 1)
+      : page <= 3
+        ? [1, 2, 3, 4, "ellipsis", totalPages]
+        : page >= totalPages - 2
+          ? [
+              1,
+              "ellipsis",
+              totalPages - 3,
+              totalPages - 2,
+              totalPages - 1,
+              totalPages,
+            ]
+          : [1, "ellipsis", page - 1, page, page + 1, "ellipsis", totalPages];
+  const visibleIds = visibleRows.map((row) => row.id);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+  const toggleSelected = (id: number) =>
+    setSelectedIds((current) =>
+      current.includes(id)
+        ? current.filter((item) => item !== id)
+        : [...current, id],
+    );
+  const toggleAllVisible = () =>
+    setSelectedIds((current) =>
+      allVisibleSelected
+        ? current.filter((id) => !visibleIds.includes(id))
+        : Array.from(new Set([...current, ...visibleIds])),
+    );
+  const deleteSelected = () => {
+    if (selectedIds.length) setPendingDeleteIds(selectedIds);
+  };
+  const exportReplacement = (data: ReplacementMedicine[], filename: string) => {
+    const worksheet = XLSX.utils.aoa_to_sheet([
+      ["Mã thuốc", "Mã ATC", "Mã đường dùng", "Tên hoạt chất", "Đường dùng"],
+      ...data.map((row) => [
+        row.code,
+        row.atc,
+        row.routeCode,
+        row.name,
+        row.routeName,
+      ]),
+    ]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Danh mục thay thế");
+    XLSX.writeFile(workbook, filename);
+    setShowReplacementExport(false);
+  };
+  const downloadReplacementTemplate = () => {
+    const worksheet = XLSX.utils.aoa_to_sheet([
+      ["Mã thuốc", "Mã ATC", "Mã đường dùng", "Tên hoạt chất", "Đường dùng"],
+      ["M05BB03.1.01.FOS001", "M05BB03", "1.01", "Tên hoạt chất mẫu", "Uống"],
+    ]);
+    const headerStyle = {
+      fill: { fgColor: { rgb: "0F766E" } },
+      font: { bold: true, color: { rgb: "FFFFFF" }, sz: 11 },
+      alignment: { horizontal: "center", vertical: "center", wrapText: true },
+      border: { bottom: { style: "medium", color: { rgb: "0B4F4A" } } },
+    };
+    const bodyStyle = {
+      font: { color: { rgb: "183451" }, sz: 10 },
+      alignment: { vertical: "center", wrapText: true },
+      border: {
+        top: { style: "thin", color: { rgb: "D9E2E8" } },
+        bottom: { style: "thin", color: { rgb: "D9E2E8" } },
+        left: { style: "thin", color: { rgb: "D9E2E8" } },
+        right: { style: "thin", color: { rgb: "D9E2E8" } },
+      },
+    };
+    ["A1", "B1", "C1", "D1", "E1"].forEach((cell) => {
+      worksheet[cell].s = headerStyle;
+    });
+    ["A2", "B2", "C2", "D2", "E2"].forEach((cell) => {
+      worksheet[cell].s = bodyStyle;
+    });
+    worksheet["!cols"] = [
+      { wch: 28 },
+      { wch: 16 },
+      { wch: 18 },
+      { wch: 48 },
+      { wch: 18 },
+    ];
+    worksheet["!rows"] = [{ hpt: 30 }, { hpt: 24 }];
+    worksheet["!autofilter"] = { ref: "A1:E2" };
+    worksheet["!freeze"] = { xSplit: 0, ySplit: 1 };
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Danh mục thay thế");
+    XLSX.writeFile(workbook, "mau-danh-muc-thuoc-thay-the.xlsx");
+  };
+  const importReplacementFile = async (file: File) => {
+    const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const data = XLSX.utils.sheet_to_json<(string | number)[]>(sheet, {
+      header: 1,
+      defval: "",
+    });
+    const existingCodes = new Set(catalog.map((row) => row.code.toLowerCase()));
+    const fileCodes = new Set<string>();
+    const reviewed = data
+      .slice(1)
+      .map((values, index) => {
+        const row = {
+          id: Date.now() + index,
+          code: String(values[0] || "").trim(),
+          atc: String(values[1] || "").trim(),
+          routeCode: String(values[2] || "").trim(),
+          name: String(values[3] || "").trim(),
+          routeName: String(values[4] || "").trim(),
+          issues: [] as string[],
+        };
+        if (!row.code) row.issues.push("Thiếu mã thuốc");
+        if (row.code && existingCodes.has(row.code.toLowerCase()))
+          row.issues.push("Trùng mã với dữ liệu hiện có");
+        if (row.code && fileCodes.has(row.code.toLowerCase()))
+          row.issues.push("Trùng mã trong file");
+        if (row.code) fileCodes.add(row.code.toLowerCase());
+        if (row.atc && row.atc.length !== 7)
+          row.issues.push("Mã ATC phải có 7 ký tự");
+        if (row.routeCode && !/^\d\.\d{2}$/.test(row.routeCode))
+          row.issues.push("Mã đường dùng phải dạng 1.01");
+        return row;
+      })
+      .filter((row) => row.code || row.issues.length);
+    setImportReview({
+      valid: reviewed.filter((row) => !row.issues.length),
+      invalid: reviewed.filter((row) => row.issues.length),
+    });
+  };
+  const confirmDeleteSelected = () => {
+    void Promise.all(pendingDeleteIds.map((id) => fetch("/api/replacement-medicines", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) })));
     setCatalog((current) =>
       current.filter((row) => !pendingDeleteIds.includes(row.id)),
     );
