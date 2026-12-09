@@ -10,7 +10,6 @@ const links = [
   ["/products", "Quản lý thuốc cận hạn", Package],
   ["/suppliers", "Nhà cung cấp", Database],
   ["/documents", "Phân Công Tổ", FileText],
-  ["/alerts", "Hiệu quả nhân viên", Database],
   ["/admin/users", "Quản trị viên / Phân quyền", Users],
   ["/admin/audit", "Nhật ký hoạt động", ClipboardList],
   ["/admin/settings", "Cài đặt hệ thống", Settings],
@@ -26,23 +25,12 @@ export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [hovered, setHovered] = useState(false);
   const router = useRouter();
-  const [user, setUser] = useState({ name: "administrator", role: "Admin" });
+  const [user, setUser] = useState({ name: "administrator", role: "Member", permissions: [] as string[] });
   useEffect(() => {
-    (async () => {
-      try {
-        const saved = JSON.parse(localStorage.getItem("mediguard_user") || "null");
-        const response = await fetch("/api/admin-users", { cache: "no-store" });
-        const accounts = await response.json();
-        const list = Array.isArray(accounts) ? accounts : [];
-        const current = saved?.name ? list.find((x: { name?: string }) => x.name === saved.name) : null;
-        const account = current || list.find((x: { role?: string; status?: string }) => x.role === "Admin" && x.status !== "Tạm khóa");
-        if (account?.name) {
-          const profile = { name: account.name, role: account.role || "Admin" };
-          setUser(profile);
-          localStorage.setItem("mediguard_user", JSON.stringify(profile));
-        }
-      } catch { /* Keep the fallback profile when the server is unavailable. */ }
-    })();
+    try {
+      const saved = JSON.parse(localStorage.getItem("mediguard_user") || "null");
+      if (saved?.name) setUser({ name: saved.name, role: saved.role || "Member", permissions: Array.isArray(saved.permissions) ? saved.permissions : [] });
+    } catch { /* Keep the least-privileged fallback profile. */ }
   }, []);
   useEffect(() => {
     const syncTab = () => setSelectedProductTab(new URLSearchParams(window.location.search).get("tab") || "expiry");
@@ -91,9 +79,8 @@ export default function Sidebar() {
           return <div key={url} className="nav-tree"><a href="/products" className={`nav-item ${path === url && selectedProductTab === "expiry" ? "active" : ""}`}><Icon size={18} /><span>{label}</span></a><div className="nav-submenu">{productChildren.map(([childUrl, childLabel]) => <a key={childUrl} href={childUrl} className={`nav-subitem ${selectedProductTab === childUrl.split("=")[1] ? "active" : ""}`}>{childLabel}</a>)}</div></div>;
         })}
         {isAdmin && <>
-          <span className="nav-label admin-label">QUẢN TRỊ</span>
           <Link href="/suppliers" className={`nav-item ${path === "/suppliers" ? "active" : ""}`}><Database size={18} /><span>Nhà cung cấp</span></Link>
-          <Link href="/alerts" className={`nav-item ${path === "/alerts" ? "active" : ""}`}><Database size={18} /><span>Hiệu quả nhân viên</span></Link>
+          <span className="nav-label admin-label">QUẢN TRỊ</span>
           {links.filter(([url]) => url.startsWith("/admin")).map(([url, label, Icon]) => (
             <Link key={url} href={url} className={`nav-item ${path === url ? "active" : ""}`}>
               <Icon className={url === "/admin/users" ? "sidebar-users-icon" : undefined} size={18} />
@@ -110,6 +97,7 @@ export default function Sidebar() {
     </aside>
   );
 }
+
 
 
 
