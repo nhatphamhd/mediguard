@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { Award, BarChart3, CalendarDays, CircleAlert, Database, Download, ListFilter, Search, TrendingDown, TrendingUp } from "lucide-react";
 import * as XLSX from "xlsx-js-style";
 
-type Medicine = { id: number; code: string; name: string; price?: string; expiry: string; group: string; condition?: string; custom: Record<string, string> };
+type Medicine = { id: number; code: string; name: string; price?: string; expiry: string; group: string; condition?: string; custom: Record<string, string>; bv_stock_opening?: number | string; nt_stock_opening?: number | string; bv_stock_closing?: number | string; nt_stock_closing?: number | string };
 type PeriodSnapshot = { period?: { key: string }; rows: Medicine[]; extraColumns: string[] };
 type Movement = { label: string; value: number; color: string };
 type ChangeDetail = { code: string; name: string; price: number; expiry: string; group: string; condition: string; startBV: number; endBV: number; startNT: number; endNT: number; start: number; end: number; diff: number; valueDiff: number; startValue: number; endValue: number; status: string };
@@ -52,21 +52,28 @@ function snapshotDates(snapshot: PeriodSnapshot, key: string) {
   return Array.from(new Set(snapshot.extraColumns.map(column => columnDate(column, year)).filter(Boolean) as string[])).sort();
 }
 
-function periodStock(row: Medicine, date: string) {
+function periodStock(row: Medicine, date: string, phase?: "opening" | "closing") {
   const values = Object.entries(row.custom || {}).filter(([column]) => columnDate(column, date.slice(0, 4)) === date);
-  return values.reduce((sum, [column, value]) => sum + (Number(String(value).replace(/,/g, "")) || 0), 0);
+  if (values.length) return values.reduce((sum, [, value]) => sum + numericValue(value), 0);
+  if (phase === "opening") return numericValue(row.bv_stock_opening) + numericValue(row.nt_stock_opening);
+  if (phase === "closing") return numericValue(row.bv_stock_closing) + numericValue(row.nt_stock_closing);
+  return 0;
 }
 
-function periodStockByLocation(row: Medicine, date: string, location: "BV" | "NT") {
-  return Object.entries(row.custom || {}).filter(([column]) => columnDate(column, date.slice(0, 4)) === date && column.toUpperCase().includes(location)).reduce((sum, [, value]) => sum + numericValue(value), 0);
+function periodStockByLocation(row: Medicine, date: string, location: "BV" | "NT", phase?: "opening" | "closing") {
+  const values = Object.entries(row.custom || {}).filter(([column]) => columnDate(column, date.slice(0, 4)) === date && column.toUpperCase().includes(location));
+  if (values.length) return values.reduce((sum, [, value]) => sum + numericValue(value), 0);
+  if (phase === "opening") return numericValue(location === "BV" ? row.bv_stock_opening : row.nt_stock_opening);
+  if (phase === "closing") return numericValue(location === "BV" ? row.bv_stock_closing : row.nt_stock_closing);
+  return 0;
 }
 
 function numericValue(value: string | number | undefined) {
   return Number(String(value ?? "").replace(/[^0-9.-]/g, "")) || 0;
 }
 
-function periodTotal(snapshot: PeriodSnapshot, date: string) {
-  return snapshot.rows.reduce((sum, row) => sum + numericValue(row.price) * periodStock(row, date), 0);
+function periodTotal(snapshot: PeriodSnapshot, date: string, phase?: "opening" | "closing") {
+  return snapshot.rows.reduce((sum, row) => sum + numericValue(row.price) * periodStock(row, date, phase), 0);
 }
 
 export default function Dashboard() {
@@ -122,9 +129,10 @@ export default function Dashboard() {
     const endSnapshot = snapshotFor(toKey, rows);
     const startDates = snapshotDates(startSnapshot, fromKey);
     const endDates = snapshotDates(endSnapshot, toKey);
-    if (!startDates.length && !endDates.length) return { count: 0, movements: [{ label: "Số mã giảm tồn", value: 0, color: "#4d83bd" }, { label: "Số mã đứng yên", value: 0, color: "#c65353" }, { label: "Số mã tăng tồn", value: 0, color: "#96b746" }], startTotal: 0, endTotal: 0, startBVTotal: 0, endBVTotal: 0, startNTTotal: 0, endNTTotal: 0, startBVValue: 0, endBVValue: 0, startNTValue: 0, endNTValue: 0, details: [] as ChangeDetail[] };
-    const startDate = startDates[0] || endDates[0];
-    const endDate = endDates[endDates.length - 1] || startDates[startDates.length - 1];
+    const hasApiStock = rows.some(row => [row.bv_stock_opening, row.nt_stock_opening, row.bv_stock_closing, row.nt_stock_closing].some(value => value !== undefined && value !== null));
+    if (!startDates.length && !endDates.length && !hasApiStock) return { count: 0, movements: [{ label: "Số mã giảm tồn", value: 0, color: "#4d83bd" }, { label: "Số mã đứng yên", value: 0, color: "#c65353" }, { label: "Số mã tăng tồn", value: 0, color: "#96b746" }], startTotal: 0, endTotal: 0, startBVTotal: 0, endBVTotal: 0, startNTTotal: 0, endNTTotal: 0, startBVValue: 0, endBVValue: 0, startNTValue: 0, endNTValue: 0, details: [] as ChangeDetail[] };
+    const startDate = startDates[0] || fromDate;
+    const endDate = endDates[endDates.length - 1] || toDate;
     const startRows = startSnapshot.rows;
     const endRows = endSnapshot.rows;
     const allCodes = new Set([...startRows.map(row => row.code), ...endRows.map(row => row.code)].filter(Boolean));
@@ -132,8 +140,8 @@ export default function Dashboard() {
     const endByCode = new Map(endRows.map(row => [row.code, row]));
     let decrease = 0; let same = 0; let increase = 0;
     const details: ChangeDetail[] = [];
-    allCodes.forEach(code => { const startRow = startByCode.get(code) || { custom: {} } as Medicine; const endRow = endByCode.get(code) || { custom: {} } as Medicine; const startBV = periodStockByLocation(startRow, startDate, "BV"); const endBV = periodStockByLocation(endRow, endDate, "BV"); const startNT = periodStockByLocation(startRow, startDate, "NT"); const endNT = periodStockByLocation(endRow, endDate, "NT"); const start = startBV + startNT; const end = endBV + endNT; const price = numericValue(startRow.price || endRow.price); const status = end < start ? "Số mã giảm tồn" : end > start ? "Số mã tăng tồn" : "Số mã đứng yên"; if (status === "Số mã giảm tồn") decrease += 1; else if (status === "Số mã tăng tồn") increase += 1; else same += 1; details.push({ code, name: startRow.name || endRow.name || "", price, expiry: startRow.expiry || endRow.expiry || "", group: startRow.group || endRow.group || "", condition: startRow.condition || endRow.condition || "", startBV, endBV, startNT, endNT, start, end, diff: end - start, valueDiff: (end - start) * price, startValue: start * price, endValue: end * price, status }); });
-    return { count: allCodes.size, movements: [{ label: "Số mã giảm tồn", value: decrease, color: "#4d83bd" }, { label: "Số mã đứng yên", value: same, color: "#c65353" }, { label: "Số mã tăng tồn", value: increase, color: "#96b746" }], startTotal: periodTotal(startSnapshot, startDate), endTotal: periodTotal(endSnapshot, endDate), startBVTotal: details.reduce((sum, item) => sum + item.startBV, 0), endBVTotal: details.reduce((sum, item) => sum + item.endBV, 0), startNTTotal: details.reduce((sum, item) => sum + item.startNT, 0), endNTTotal: details.reduce((sum, item) => sum + item.endNT, 0), startBVValue: details.reduce((sum, item) => sum + item.startBV * item.price, 0), endBVValue: details.reduce((sum, item) => sum + item.endBV * item.price, 0), startNTValue: details.reduce((sum, item) => sum + item.startNT * item.price, 0), endNTValue: details.reduce((sum, item) => sum + item.endNT * item.price, 0), details };
+    allCodes.forEach(code => { const startRow = startByCode.get(code) || { custom: {} } as Medicine; const endRow = endByCode.get(code) || { custom: {} } as Medicine; const startBV = periodStockByLocation(startRow, startDate, "BV", "opening"); const endBV = periodStockByLocation(endRow, endDate, "BV", "closing"); const startNT = periodStockByLocation(startRow, startDate, "NT", "opening"); const endNT = periodStockByLocation(endRow, endDate, "NT", "closing"); const start = startBV + startNT; const end = endBV + endNT; const price = numericValue(startRow.price || endRow.price); const status = end < start ? "Số mã giảm tồn" : end > start ? "Số mã tăng tồn" : "Số mã đứng yên"; if (status === "Số mã giảm tồn") decrease += 1; else if (status === "Số mã tăng tồn") increase += 1; else same += 1; details.push({ code, name: startRow.name || endRow.name || "", price, expiry: startRow.expiry || endRow.expiry || "", group: startRow.group || endRow.group || "", condition: startRow.condition || endRow.condition || "", startBV, endBV, startNT, endNT, start, end, diff: end - start, valueDiff: (end - start) * price, startValue: start * price, endValue: end * price, status }); });
+    return { count: allCodes.size, movements: [{ label: "Số mã giảm tồn", value: decrease, color: "#4d83bd" }, { label: "Số mã đứng yên", value: same, color: "#c65353" }, { label: "Số mã tăng tồn", value: increase, color: "#96b746" }], startTotal: periodTotal(startSnapshot, startDate, "opening"), endTotal: periodTotal(endSnapshot, endDate, "closing"), startBVTotal: details.reduce((sum, item) => sum + item.startBV, 0), endBVTotal: details.reduce((sum, item) => sum + item.endBV, 0), startNTTotal: details.reduce((sum, item) => sum + item.startNT, 0), endNTTotal: details.reduce((sum, item) => sum + item.endNT, 0), startBVValue: details.reduce((sum, item) => sum + item.startBV * item.price, 0), endBVValue: details.reduce((sum, item) => sum + item.endBV * item.price, 0), startNTValue: details.reduce((sum, item) => sum + item.startNT * item.price, 0), endNTValue: details.reduce((sum, item) => sum + item.endNT * item.price, 0), details };
   }, [fromDate, toDate, dateError, rows]);
   const tableDetails = summary.details.filter(item => !selectedMovement || selectedMovement === "Tất cả mã" || item.status === selectedMovement);
   const kpiTimeline = useMemo<KpiTimelinePoint[]>(() => {
@@ -148,10 +156,11 @@ export default function Dashboard() {
     ])).filter((date) => date >= fromDate && date <= toDate).sort();
     const dates = actualDates.length ? actualDates : [fromDate, toDate];
     const baselineDate = snapshotDates(fromSnapshot, fromKey)[0] || fromDate;
-    const baseline = new Map(fromSnapshot.rows.map((row) => [row.code, periodStock(row, baselineDate)]));
+    const baseline = new Map(fromSnapshot.rows.map((row) => [row.code, periodStock(row, baselineDate, "opening")]));
     return dates.map((date, index) => {
       const snapshot = periodKey(date) === fromKey ? fromSnapshot : toSnapshot;
-      const current = new Map(snapshot.rows.map((row) => [row.code, periodStock(row, date)]));
+      const phase = index === 0 ? "opening" : date === toDate ? "closing" : undefined;
+      const current = new Map(snapshot.rows.map((row) => [row.code, periodStock(row, date, phase)]));
       let tracked = 0; let decrease = 0; let steady = 0; let increase = 0;
       const codes = new Set([...baseline.keys(), ...current.keys()]);
       codes.forEach((code) => {
@@ -170,6 +179,19 @@ export default function Dashboard() {
   }, [fromDate, toDate, rows]);
   const tableTotalPages = Math.max(1, Math.ceil(tableDetails.length / tablePageSize));
   const visibleTableDetails = tableDetails.slice((Math.min(tablePage, tableTotalPages) - 1) * tablePageSize, Math.min(tablePage, tableTotalPages) * tablePageSize);
+
+  function applyDateRange() {
+    const nextFrom = normalizeDateInput(pendingFromDate);
+    const nextTo = normalizeDateInput(pendingToDate);
+    setPendingFromDate(nextFrom);
+    setPendingToDate(nextTo);
+    updateDateRange(nextFrom, nextTo, "to");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(nextFrom) && /^\d{4}-\d{2}-\d{2}$/.test(nextTo) && nextTo > nextFrom) {
+      setFromDate(nextFrom);
+      setToDate(nextTo);
+      persistDates(nextFrom, nextTo);
+    }
+  }
 
   // The old overview dashboard is no longer rendered. Both the dashboard
   // route and the inventory-lookup tab use the same data-driven view below.
@@ -329,6 +351,7 @@ function ValueCard({ label, value }: { label: string; value: string }) { return 
 function ChartCard({ title, children }: { title: string; children: React.ReactNode }) { const chartClass = title === "Số mã theo biến động" ? "movement-chart-card" : title === "Top 10 thuốc có giá trị giảm tồn lớn nhất" ? "top10-chart-card" : title === "So sánh giá trị tồn BV và NT" ? "comparison-chart-card" : ""; const Icon = title.includes("Số lượng") ? BarChart3 : title.includes("Giá trị") ? Database : title.includes("Biến động") ? ListFilter : Award; const note = title.includes("Biến động") ? "(Phân tích riêng BV và NT; KPI tổng hợp tồn BV + NT)" : title.includes("Top 10") ? "(Thuốc có số lượng tồn giảm nhiều nhất giữa đầu kỳ và cuối kỳ)" : ""; return <section className={`chart-card rounded-xl border border-slate-200 bg-white shadow-sm ${chartClass}`}><div className="chart-card-header"><Icon size={21} /><div><h2>{title}</h2>{note && <p>{note}</p>}</div></div><div className="chart-card-body">{children}</div></section>; }
 function ValueSummaryChart({ start, end }: { start: number; end: number }) { const reduction = Math.max(start - end, 0); const values = [start, end, reduction]; const labels = ["Đầu kỳ", "Cuối kỳ", "Giảm ròng"]; const colors = ["#0f8b8d", "#075985", "#ef4444"]; const rawMax = Math.max(...values, 1); const base = 100000000; const step = Math.max(base, Math.ceil(rawMax / 5 / base) * base); const axisMax = step * 5; const format = (value: number) => new Intl.NumberFormat("vi-VN").format(value); const ticks = [axisMax, step * 4, step * 3, step * 2, step, 0]; return <div className="inventory-column-chart"><div className="inventory-column-axis-title">Giá trị (VND)</div><div className="inventory-column-body"><div className="inventory-column-y-axis">{ticks.map((tick, index) => <span key={index}>{format(tick)}</span>)}</div><div className="inventory-column-plot">{values.map((value, index) => <div key={labels[index]} className="inventory-column-item"><strong>{format(value)}</strong><div className="inventory-column-bar" style={{ height: `${value / axisMax * 100}%`, background: colors[index] }} /><span>{labels[index]}</span></div>)}</div></div><div className="inventory-column-legend"><span><i style={{ background: colors[0] }} />CLC đầu kỳ</span><span><i style={{ background: colors[1] }} />CLC cuối kỳ</span><span><i style={{ background: colors[2] }} />Chênh lệch giảm ròng</span></div></div>; }
 function ColumnChart({ startBV, endBV, startNT, endNT, moneyValue = false }: { startBV: number; endBV: number; startNT: number; endNT: number; moneyValue?: boolean }) { const values = [startBV, endBV, startNT, endNT]; const rawMax = Math.max(...values, 1); const base = moneyValue ? 100000000 : 5000; const step = Math.max(base, Math.ceil(rawMax / 5 / base) * base); const axisMax = step * 5; const labels = ["BV đầu kỳ", "BV cuối kỳ", "NT đầu kỳ", "NT cuối kỳ"]; const colors = ["#0f8b8d", "#075985", "#fbbf24", "#f97316"]; const format = (value: number) => new Intl.NumberFormat("vi-VN").format(value); const ticks = [axisMax, step * 4, step * 3, step * 2, step, 0]; return <div className="inventory-column-chart"><div className="inventory-column-axis-title">{moneyValue ? "Giá trị (VND)" : "Số lượng"}</div><div className="inventory-column-body"><div className="inventory-column-y-axis">{ticks.map((tick, index) => <span key={index}>{format(tick)}</span>)}</div><div className="inventory-column-plot">{values.map((value, index) => <div key={labels[index]} className="inventory-column-item"><strong>{format(value)}</strong><div className="inventory-column-bar" style={{ height: `${value / axisMax * 100}%`, background: colors[index] }} /><span>{labels[index]}</span></div>)}</div></div><div className="inventory-column-legend"><span><i style={{ background: colors[0] }} />Bệnh viện (BV)</span><span><i style={{ background: colors[2] }} />Nhà thuốc (NT)</span></div></div>; }
+
 
 
 
