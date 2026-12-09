@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseRest } from "@/lib/supabase-rest";
+import { requirePermission } from "@/lib/access-control";
 
 const columns = "id,code,name,ingredient,supplier_id,unit_price,expiry_date,clc_group,condition_note,bv_stock_opening,nt_stock_opening,bv_stock_closing,nt_stock_closing,stock_opening_date,stock_closing_date";
 
@@ -15,6 +16,8 @@ function normalize(row: Record<string, unknown>) {
 }
 
 export async function GET() {
+  const access = await requirePermission("products");
+  if (access.response) return access.response;
   try {
     const rows = await supabaseRest<Record<string, unknown>[]>("medicines", {}, `?select=${columns}&order=id.asc`);
     return NextResponse.json(rows.map(normalize));
@@ -24,6 +27,8 @@ export async function GET() {
 }
 
 async function write(request: Request) {
+  const access = await requirePermission("products", true);
+  if (access.response) return access.response;
   try {
     const body = await request.json();
     const values = {
@@ -59,6 +64,8 @@ export const POST = write;
 export const PUT = write;
 
 export async function DELETE(request: Request) {
+  const access = await requirePermission("products", true);
+  if (access.response) return access.response;
   try {
     const body = await request.json();
     const id = Number(body.id);
