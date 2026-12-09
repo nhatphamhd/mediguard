@@ -111,10 +111,17 @@ export default function Dashboard() {
   }, [embedded]);
 
   function updateDateRange(nextFrom: string, nextTo: string, changed: "from" | "to") {
-    const valid = /^\d{4}-\d{2}-\d{2}$/.test(nextFrom) && /^\d{4}-\d{2}-\d{2}$/.test(nextTo);
-    const invalid = valid && nextTo <= nextFrom;
+    const normalizedFrom = normalizeDateInput(nextFrom);
+    const normalizedTo = normalizeDateInput(nextTo);
+    const valid = /^\d{4}-\d{2}-\d{2}$/.test(normalizedFrom) && /^\d{4}-\d{2}-\d{2}$/.test(normalizedTo);
+    const invalid = valid && normalizedTo <= normalizedFrom;
     setDateError(invalid ? (changed === "from" ? "Từ ngày phải nhỏ hơn Đến ngày." : "Đến ngày phải lớn hơn Từ ngày.") : "");
     setDateErrorField(invalid ? changed : "");
+    if (valid && !invalid) {
+      setFromDate(normalizedFrom);
+      setToDate(normalizedTo);
+      persistDates(normalizedFrom, normalizedTo);
+    }
   }
 
   function persistDates(nextFrom: string, nextTo: string) {
