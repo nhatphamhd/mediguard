@@ -5,7 +5,6 @@ import * as XLSX from "xlsx-js-style";
 
 type AssignmentData = { headers: string[]; rows: (string | number)[][] };
 const pageSizes = [15, 30, 50, 100];
-const PHP_API = process.env.NEXT_PUBLIC_PHP_API_URL || "http://127.0.0.1:8000";
 
 export default function AssignmentPage() {
   const [data, setData] = useState<AssignmentData>({ headers: [], rows: [] });
@@ -35,12 +34,19 @@ export default function AssignmentPage() {
   const scrollToTable = () => window.setTimeout(() => tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
 
   useEffect(() => {
-    fetch(`${PHP_API}/assignments.php`).then((response) => response.json()).then((result) => {
-      if (result.error) throw new Error(result.error);
-      setData(result);
-    }).catch((reason: Error) => setError(reason.message)).finally(() => setLoading(false));
+    fetch("/api/assignment", { cache: "no-store" }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok || result.error) throw new Error(result.error || "Không thể tải dữ liệu phân công");
+      return result as AssignmentData;
+    }).then((result) => setData(result)).catch((reason: Error) => setError(reason.message)).finally(() => setLoading(false));
   }, []);
-  useEffect(() => { fetch(`${PHP_API}/suppliers.php`).then((response) => response.json()).then((result) => setSuppliers(result.suppliers || [])); }, []);
+  useEffect(() => {
+    fetch("/api/suppliers", { cache: "no-store" }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok || result.error) throw new Error(result.error || "Không thể tải danh sách nhà cung cấp");
+      return result;
+    }).then((result) => setSuppliers(result.suppliers || [])).catch(() => setSuppliers([]));
+  }, []);
   useEffect(() => { const closeSupplierDropdown = (event: MouseEvent) => { const target = event.target as HTMLElement; if (!target.closest(".supplier-picker")) setSupplierDropdownOpen(false); }; document.addEventListener("click", closeSupplierDropdown); return () => document.removeEventListener("click", closeSupplierDropdown); }, []);
 
   const filteredRows = useMemo(() => {
