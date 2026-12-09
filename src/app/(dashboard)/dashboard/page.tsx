@@ -16,11 +16,40 @@ const money = (value: number) => new Intl.NumberFormat("vi-VN").format(value) + 
 function normalizeDateInput(value: string) {
   const digits = value.replace(/\D/g, "").slice(0, 8);
   if (digits.length !== 8) return value;
-  return `${digits.slice(4, 8)}-${digits.slice(2, 4)}-${digits.slice(0, 2)}`;
+  const first = Number(digits.slice(0, 2));
+  const second = Number(digits.slice(2, 4));
+  const month = second > 12 && first <= 12 ? first : second;
+  const day = second > 12 && first <= 12 ? second : first;
+  const candidate = `${digits.slice(4, 8)}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return isValidIsoDate(candidate) ? candidate : value;
+}
+
+function isValidIsoDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const actual = new Date(year, month - 1, day);
+  return actual.getFullYear() === year && actual.getMonth() === month - 1 && actual.getDate() === day;
+}
+
+function normalizeStoredDate(value: unknown) {
+  const raw = String(value ?? "").trim();
+  const isoMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const [, year, first, second] = isoMatch;
+    const firstNumber = Number(first);
+    const secondNumber = Number(second);
+    const repaired = firstNumber > 12 && secondNumber <= 12
+      ? `${year}-${second}-${first}`
+      : raw;
+    return isValidIsoDate(repaired) ? repaired : "";
+  }
+  const normalized = normalizeDateInput(raw);
+  return isValidIsoDate(normalized) ? normalized : "";
 }
 
 function displayDateInput(value: string) {
-  return value ? `${value.slice(8, 10)}-${value.slice(5, 7)}-${value.slice(0, 4)}` : "";
+  const normalized = normalizeStoredDate(value);
+  return normalized ? `${normalized.slice(8, 10)}-${normalized.slice(5, 7)}-${normalized.slice(0, 4)}` : "";
 }
 
 function periodKey(date: string) { return date ? date.slice(0, 7) : ""; }
@@ -105,14 +134,17 @@ export default function Dashboard() {
     fetch("/api/medicines").then(response => response.json()).then(data => setRows(Array.isArray(data) ? data : [])).catch(() => setRows([]));
     try {
       const saved = JSON.parse(localStorage.getItem("mediguard_dashboard_dates") || "null");
-      if (saved?.fromDate) { setFromDate(saved.fromDate); setPendingFromDate(saved.fromDate); }
-      if (saved?.toDate) { setToDate(saved.toDate); setPendingToDate(saved.toDate); }
+      const savedFrom = normalizeStoredDate(saved?.fromDate);
+      const savedTo = normalizeStoredDate(saved?.toDate);
+      if (savedFrom) { setFromDate(savedFrom); setPendingFromDate(savedFrom); }
+      if (savedTo) { setToDate(savedTo); setPendingToDate(savedTo); }
+      if (savedFrom && savedTo) persistDates(savedFrom, savedTo);
     } catch { /* Keep empty filters when storage is unavailable. */ }
   }, [embedded]);
 
   function updateDateRange(nextFrom: string, nextTo: string, changed: "from" | "to") {
-    const normalizedFrom = normalizeDateInput(nextFrom);
-    const normalizedTo = normalizeDateInput(nextTo);
+    const normalizedFrom = normalizeStoredDate(nextFrom);
+    const normalizedTo = normalizeStoredDate(nextTo);
     const valid = /^\d{4}-\d{2}-\d{2}$/.test(normalizedFrom) && /^\d{4}-\d{2}-\d{2}$/.test(normalizedTo);
     const invalid = valid && normalizedTo <= normalizedFrom;
     setDateError(invalid ? (changed === "from" ? "Từ ngày phải nhỏ hơn Đến ngày." : "Đến ngày phải lớn hơn Từ ngày.") : "");
@@ -188,8 +220,8 @@ export default function Dashboard() {
   const visibleTableDetails = tableDetails.slice((Math.min(tablePage, tableTotalPages) - 1) * tablePageSize, Math.min(tablePage, tableTotalPages) * tablePageSize);
 
   function applyDateRange() {
-    const nextFrom = normalizeDateInput(pendingFromDate);
-    const nextTo = normalizeDateInput(pendingToDate);
+    const nextFrom = normalizeStoredDate(pendingFromDate);
+    const nextTo = normalizeStoredDate(pendingToDate);
     setPendingFromDate(nextFrom);
     setPendingToDate(nextTo);
     updateDateRange(nextFrom, nextTo, "to");
@@ -267,7 +299,8 @@ function LegacyDateField({ label, value, error, onChange }: { label: string; val
 function DateField({ label, value, error, onChange }: { label: string; value: string; error: boolean; onChange: (value: string) => void }) {
   const [open, setOpen] = useState(false);
   const [yearMode, setYearMode] = useState(false);
-  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00`) : new Date();
+  const safeValue = normalizeStoredDate(value);
+  const parsed = safeValue ? new Date(`${safeValue}T00:00:00`) : new Date();
   const [month, setMonth] = useState(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
   const containerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -278,8 +311,8 @@ function DateField({ label, value, error, onChange }: { label: string; value: st
   const firstDay = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const choose = (day: number) => { onChange(`${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`); setOpen(false); };
-  const display = value.includes("-") ? displayDateInput(value) : value;
-  return <div className="flex items-center gap-2"><span className="shrink-0 text-xs font-bold text-slate-600">{label}</span><div ref={containerRef} className="relative w-full max-w-[150px]"><div className="relative"><input aria-label={label} type="text" inputMode="numeric" placeholder="dd/mm/yyyy" maxLength={10} value={display} onChange={event => onChange(event.target.value.replace(/\D/g, "").slice(0, 8))} onKeyDown={event => { if (event.key === "Enter") onChange(normalizeDateInput(event.currentTarget.value)); }} onBlur={event => { const normalized = normalizeDateInput(event.currentTarget.value); if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) onChange(normalized); }} className={`w-full rounded-lg border bg-white px-2.5 py-1.5 pr-9 text-center text-[12px] font-medium text-slate-700 outline-none placeholder:text-slate-400 ${error ? "border-red-400 ring-2 ring-red-200" : "border-blue-600 ring-2 ring-blue-200 bg-white"}`} /><button type="button" aria-label={`Mở lịch ${label}`} onClick={() => { setMonth(new Date(parsed.getFullYear(), parsed.getMonth(), 1)); setOpen(current => !current); }} className="absolute right-1 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-slate-500 hover:bg-slate-100"><CalendarDays size={15} /></button></div>{open && <div onWheel={event => { event.preventDefault(); setMonth(current => new Date(current.getFullYear(), current.getMonth() + (event.deltaY > 0 ? 1 : -1), 1)); }} className="absolute left-0 top-10 z-50 w-64 rounded-xl border border-slate-200 bg-white p-3 text-slate-800 shadow-xl"><div className="flex items-center justify-between"><button type="button" onClick={() => setMonth(current => new Date(current.getFullYear(), current.getMonth() - 1, 1))} className="rounded px-2 py-1 text-lg hover:bg-slate-100">‹</button><button type="button" onClick={() => setYearMode(current => !current)} className="rounded px-2 py-1 text-sm font-bold capitalize hover:bg-slate-100">{month.toLocaleDateString("vi-VN", { month: "long", year: "numeric" })}</button><button type="button" onClick={() => setMonth(current => new Date(current.getFullYear(), current.getMonth() + 1, 1))} className="rounded px-2 py-1 text-lg hover:bg-slate-100">›</button></div>{yearMode ? <div className="mt-2 grid max-h-48 grid-cols-3 gap-1 overflow-y-auto">{Array.from({ length: 21 }, (_, index) => month.getFullYear() - 10 + index).map(year => <button type="button" key={year} onClick={() => { setMonth(new Date(year, month.getMonth(), 1)); setYearMode(false); }} className={`rounded px-2 py-2 text-xs ${year === month.getFullYear() ? "bg-teal-50 font-bold text-teal-700" : "hover:bg-slate-100"}`}>{year}</button>)}</div> : <div className="mt-2 grid grid-cols-7 gap-1 text-center text-xs"><div className="col-span-7 grid grid-cols-7 text-slate-400">{["CN", "T2", "T3", "T4", "T5", "T6", "T7"].map(day => <span key={day}>{day}</span>)}</div>{Array.from({ length: 42 }, (_, index) => index - firstDay + 1).map((day, index) => { const valid = day > 0 && day <= daysInMonth; const dateValue = valid ? `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}` : ""; return <button type="button" disabled={!valid} key={`${month.getTime()}-${index}`} onClick={() => valid && choose(day)} className={`h-7 rounded ${!valid ? "text-slate-200" : value === dateValue ? "bg-teal-600 font-bold text-white" : "hover:bg-slate-100"}`}>{valid ? day : ""}</button>; })}</div>}</div>}</div></div>;
+  const display = displayDateInput(safeValue);
+  return <div className="flex items-center gap-2"><span className="shrink-0 text-xs font-bold text-slate-600">{label}</span><div ref={containerRef} className="relative w-full max-w-[150px]"><div className="relative"><input aria-label={label} type="text" inputMode="numeric" placeholder="dd/mm/yyyy" maxLength={10} value={display} onChange={event => onChange(event.target.value.replace(/\D/g, "").slice(0, 8))} onKeyDown={event => { if (event.key === "Enter") onChange(normalizeStoredDate(event.currentTarget.value)); }} onBlur={event => { const normalized = normalizeStoredDate(event.currentTarget.value); if (normalized) onChange(normalized); }} className={`w-full rounded-lg border bg-white px-2.5 py-1.5 pr-9 text-center text-[12px] font-medium text-slate-700 outline-none placeholder:text-slate-400 ${error ? "border-red-400 ring-2 ring-red-200" : "border-blue-600 ring-2 ring-blue-200 bg-white"}`} /><button type="button" aria-label={`Mở lịch ${label}`} onClick={() => { setMonth(new Date(parsed.getFullYear(), parsed.getMonth(), 1)); setOpen(current => !current); }} className="absolute right-1 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-slate-500 hover:bg-slate-100"><CalendarDays size={15} /></button></div>{open && <div onWheel={event => { event.preventDefault(); setMonth(current => new Date(current.getFullYear(), current.getMonth() + (event.deltaY > 0 ? 1 : -1), 1)); }} className="absolute left-0 top-10 z-50 w-64 rounded-xl border border-slate-200 bg-white p-3 text-slate-800 shadow-xl"><div className="flex items-center justify-between"><button type="button" onClick={() => setMonth(current => new Date(current.getFullYear(), current.getMonth() - 1, 1))} className="rounded px-2 py-1 text-lg hover:bg-slate-100">‹</button><button type="button" onClick={() => setYearMode(current => !current)} className="rounded px-2 py-1 text-sm font-bold capitalize hover:bg-slate-100">{month.toLocaleDateString("vi-VN", { month: "long", year: "numeric" })}</button><button type="button" onClick={() => setMonth(current => new Date(current.getFullYear(), current.getMonth() + 1, 1))} className="rounded px-2 py-1 text-lg hover:bg-slate-100">›</button></div>{yearMode ? <div className="mt-2 grid max-h-48 grid-cols-3 gap-1 overflow-y-auto">{Array.from({ length: 21 }, (_, index) => month.getFullYear() - 10 + index).map(year => <button type="button" key={year} onClick={() => { setMonth(new Date(year, month.getMonth(), 1)); setYearMode(false); }} className={`rounded px-2 py-2 text-xs ${year === month.getFullYear() ? "bg-teal-50 font-bold text-teal-700" : "hover:bg-slate-100"}`}>{year}</button>)}</div> : <div className="mt-2 grid grid-cols-7 gap-1 text-center text-xs"><div className="col-span-7 grid grid-cols-7 text-slate-400">{["CN", "T2", "T3", "T4", "T5", "T6", "T7"].map(day => <span key={day}>{day}</span>)}</div>{Array.from({ length: 42 }, (_, index) => index - firstDay + 1).map((day, index) => { const valid = day > 0 && day <= daysInMonth; const dateValue = valid ? `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}` : ""; return <button type="button" disabled={!valid} key={`${month.getTime()}-${index}`} onClick={() => valid && choose(day)} className={`h-7 rounded ${!valid ? "text-slate-200" : safeValue === dateValue ? "bg-teal-600 font-bold text-white" : "hover:bg-slate-100"}`}>{valid ? day : ""}</button>; })}</div>}</div>}</div></div>;
 }
 
 function Metric({ label, value, icon, onClick }: { label: string; value: string; icon: React.ReactNode; onClick?: () => void }) { const isDecrease = label.includes("giảm"); const isIncrease = label.includes("tăng"); const isSteady = label.includes("đứng yên"); const tone = isDecrease ? "decrease" : isIncrease || isSteady ? "increase" : "tracking"; const note = isDecrease ? "Tín hiệu tích cực" : isIncrease || isSteady ? "Cần kiểm tra" : "100% tổng mã"; const badge = isDecrease ? "Tích cực" : isIncrease || isSteady ? "Cảnh báo" : "Theo dõi"; return <button type="button" onClick={onClick} className={`metric-compact metric-${tone} ${onClick ? "cursor-pointer" : ""}`}><span className="metric-icon">{icon}</span><span className="metric-content"><span className="metric-label">{label}</span><strong>{value}</strong><small>{note}</small></span><span className="metric-badge">{badge}</span></button>; }
